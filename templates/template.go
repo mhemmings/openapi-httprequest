@@ -51,20 +51,20 @@ func Write(template *template.Template, data TemplateArg, filepath string) error
 
 Outer:
 	for _, def := range data.Types {
-		if def.TypeStr == "time.Time" || def.TypeStr == "*time.Time" {
+		if strings.Contains(def.TypeStr, "time.Time") {
 			args.Imports = append(args.Imports, "time")
 			break Outer
 		}
-		if def.TypeStr == "json.RawMessage" || def.TypeStr == "*json.RawMessage" {
+		if strings.Contains(def.TypeStr, "json.RawMessage") {
 			args.Imports = append(args.Imports, "encoding/json")
 			break Outer
 		}
 		for _, prop := range def.Properties {
-			if prop.TypeStr == "time.Time" || prop.TypeStr == "*time.Time" {
+			if strings.Contains(prop.TypeStr, "time.Time") {
 				args.Imports = append(args.Imports, "time")
 				break Outer
 			}
-			if prop.TypeStr == "json.RawMessage" || prop.TypeStr == "*json.RawMessage" {
+			if strings.Contains(prop.TypeStr, "json.RawMessage") {
 				args.Imports = append(args.Imports, "encoding/json")
 				break Outer
 			}

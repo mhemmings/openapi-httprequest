@@ -93,17 +93,21 @@ func main2() error {
 	}
 
 	// Build references of top level schema definitions
-	for schemaName, schema := range swagger.Components.Schemas {
-		references["#/components/schemas/"+schemaName] = ref{
-			Name:      strcase.ToCamel(schemaName),
-			SchemaRef: schema,
+	if swagger.Components != nil {
+		for schemaName, schema := range swagger.Components.Schemas {
+			references["#/components/schemas/"+schemaName] = ref{
+				Name:      strcase.ToCamel(schemaName),
+				SchemaRef: schema,
+			}
 		}
 	}
 
 	// Build schema types
-	for schemaName, schema := range swagger.Components.Schemas {
-		s := schemaRefParse(schema, strcase.ToCamel(schemaName))
-		arg.Types = append(arg.Types, &s)
+	if swagger.Components != nil {
+		for schemaName, schema := range swagger.Components.Schemas {
+			s := schemaRefParse(schema, strcase.ToCamel(schemaName))
+			arg.Types = append(arg.Types, &s)
+		}
 	}
 
 	// Sort schemas types so they appear in alphabetical order at the top of the file
@@ -111,7 +115,7 @@ func main2() error {
 
 	// Build all the types for paths
 	var reqResp templates.DefinitionList
-	for path, pathItem := range swagger.Paths {
+	for path, pathItem := range swagger.Paths.Map() {
 		for method, op := range pathItem.Operations() {
 			if method == "HEAD" || method == "OPTIONS" {
 				// Ignore (https://github.com/go-httprequest/httprequest/blob/2b21a94c9e788981d4e609ef4b7a21cedae6da66/type.go#L225)
@@ -180,7 +184,7 @@ func main2() error {
 			// Take the first response that isn't "default" and is a 2xx.
 			// TODO: This needs much improvement.
 			// TODO: Error if there's more than one 2xx response?
-			for respName, response := range op.Responses {
+			for respName, response := range op.Responses.Map() {
 				handler := handler
 				if respName == "default" || !strings.HasPrefix(respName, "2") {
 					// Don't build the "default" response as this is usually an error.
@@ -247,6 +251,14 @@ func main2() error {
 	return nil
 }
 
+// schemaType returns the first type of a schema, or "" if it has none.
+func schemaType(s *openapi3.Schema) string {
+	if s == nil || s.Type == nil || len(*s.Type) == 0 {
+		return ""
+	}
+	return (*s.Type)[0]
+}
+
 // schemaRefParse takes an openapi SchemeRef doc and creates a type Definition to be used in params.go.
 // It attempts ro recursively resolve all references.
 func schemaRefParse(oasSchema *openapi3.SchemaRef, name string) templates.Definition {
@@ -258,7 +270,7 @@ func schemaRefParse(oasSchema *openapi3.SchemaRef, name string) templates.Defini
 		}
 		def := schemaRefParse(r.SchemaRef, name)
 		def.TypeStr = r.Name
-		if r.SchemaRef.Value.Type == "object" {
+		if r.SchemaRef.Value.Type.Is("object") {
 			def.TypeStr = "*" + def.TypeStr
 		}
 		def.DocComment = "" // Avoid duplication of comments due to references.
@@ -272,8 +284,14 @@ func schemaRefParse(oasSchema *openapi3.SchemaRef, name string) templates.Defini
 
 	// Check for a type specification in an extension
 	if v, ok := oasSchema.Value.Extensions["x-go-type"]; ok {
-		if err := json.Unmarshal(v.(json.RawMessage), &schema.TypeStr); err == nil {
+		switch ext := v.(type) {
+		case string:
+			schema.TypeStr = ext
 			return schema
+		case json.RawMessage:
+			if err := json.Unmarshal(ext, &schema.TypeStr); err == nil {
+				return schema
+			}
 		}
 	}
 
@@ -296,13 +314,25 @@ func schemaRefParse(oasSchema *openapi3.SchemaRef, name string) templates.Defini
 			schema.Properties = append(schema.Properties, &p)
 		}
 		sort.Sort(schema.Properties)
+	} else if oasSchema.Value.AdditionalProperties.Schema != nil {
+		// A typed map: additionalProperties with a schema (e.g. a $ref)
+		// generates map[string]<value type> instead of interface{}.
+		v := schemaRefParse(oasSchema.Value.AdditionalProperties.Schema, "")
+		elem := v.Name
+		if elem == "" {
+			elem = strings.TrimPrefix(v.TypeStr, "*")
+		}
+		if elem == "" {
+			elem = "interface{}"
+		}
+		schema.TypeStr = fmt.Sprintf("map[string]%s", elem)
 	} else if oasSchema.Value.Items != nil {
-		name := oas.TypeString(oasSchema.Value.Items.Value.Type, oasSchema.Value.Items.Value.Format)
+		name := oas.TypeString(schemaType(oasSchema.Value.Items.Value), oasSchema.Value.Items.Value.Format)
 		name = strings.TrimPrefix(name, "*")
 		t := schemaRefParse(oasSchema.Value.Items, name)
 		schema.TypeStr = fmt.Sprintf("[]%s", t.Name)
 	} else { //native type
-		schema.TypeStr = oas.TypeString(oasSchema.Value.Type, oasSchema.Value.Format)
+		schema.TypeStr = oas.TypeString(schemaType(oasSchema.Value), oasSchema.Value.Format)
 	}
 
 	return schema

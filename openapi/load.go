@@ -8,8 +8,8 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// Load takes either a a local file path or a http path and loads it into a openapi3.Swagger.
-func Load(uri string) (*openapi3.Swagger, error) {
+// Load takes either a a local file path or a http path and loads it into a openapi3.T.
+func Load(uri string) (*openapi3.T, error) {
 	var data []byte
 	var err error
 
@@ -32,11 +32,6 @@ func Load(uri string) (*openapi3.Swagger, error) {
 		}
 	}
 
-	// Load the OpenAPI document.
-	loader := openapi3.NewSwaggerLoader()
-	if strings.HasSuffix(uri, ".yaml") || strings.HasSuffix(uri, ".yml") {
-		return loader.LoadSwaggerFromYAMLData(data)
-	}
-
-	return loader.LoadSwaggerFromData(data)
+	// Load the OpenAPI document. LoadFromData handles both JSON and YAML.
+	return openapi3.NewLoader().LoadFromData(data)
 }
